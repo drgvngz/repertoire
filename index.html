@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>repertoire — Issue 01: Sc@ffold</title>
+<meta name="claude:search" content="An interactive flipbook of the magazine repertoire, Issue 01: Sc@ffold. Visitors turn the pages by dragging a page corner with the cursor, clicking, swiping or using the arrow keys. Dark page with the magazine centred like a physical book with a page-curl effect; also called a page-flip or digital magazine viewer.">
+<style>
+  :root { --accent: #f3ff1f; --bg: #0d0d0d; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; background: var(--bg); color: #fff; overflow: hidden;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  #stage { position: fixed; inset: 56px 0 84px 0; transition: transform .6s ease; }
+  #book { position: absolute; inset: 0; visibility: hidden; }
+  .page { background: #fff; overflow: hidden; }
+  .page img { width: 100%; height: 100%; display: block; object-fit: cover; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+  header { position: fixed; top: 0; left: 0; right: 0; height: 56px; display: flex; align-items: center;
+    justify-content: space-between; padding: 0 20px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+  header b { color: var(--accent); font-weight: 700; letter-spacing: .2em; }
+  header span { opacity: .55; }
+  nav { position: fixed; bottom: 22px; left: 0; right: 0; height: 56px; display: flex; align-items: center;
+    justify-content: center; gap: 22px; font-size: 12px; letter-spacing: .12em; }
+  nav button { background: none; border: 1px solid #fff4; color: #fff; width: 38px; height: 38px; border-radius: 50%;
+    font: inherit; font-size: 16px; cursor: pointer; transition: .15s; }
+  nav button:hover { background: var(--accent); color: #000; border-color: var(--accent); }
+  nav button:disabled { opacity: .25; pointer-events: none; }
+  #count { min-width: 90px; text-align: center; opacity: .8; }
+  #hint { position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%); font-size: 11px; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--accent); pointer-events: none; transition: opacity .8s; white-space: nowrap; }
+  #hint.gone { opacity: 0; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); color: var(--accent);
+    letter-spacing: .3em; font-size: 12px; text-transform: uppercase; transition: opacity .5s; z-index: 5; }
+  #loading.gone { opacity: 0; pointer-events: none; }
+  @media (max-width: 600px) { header span { display: none; } header { justify-content: center; } }
+</style>
+</head>
+<body>
+<div id="loading">loading…</div>
+<header><b>repertoire</b><span>Issue 01 · Sc@ffold</span></header>
+<div id="stage"><div id="book"></div></div>
+<div id="hint">Drag a page corner · or click · or use ← →</div>
+<nav>
+  <button id="prev" aria-label="Previous page">←</button>
+  <div id="count">Cover</div>
+  <button id="next" aria-label="Next page">→</button>
+</nav>
+
+<script src="page-flip.browser.js"></script>
+<script>
+// Files: p01 = front cover, p04…p83 = inside pages, p84 = back cover. The blank pages
+// (inside covers, p02/p03, and the two before the back cover) are left out; they came in pairs, so spreads still line up.
+const FILES = [1, ...Array.from({ length: 80 }, (_, k) => k + 4), 84];
+const TOTAL = FILES.length;     // 82
+const LAST_FOLIO = 81;          // printed page number of file p83 (folio = file number − 2)
+const imgs = FILES.map((n, idx) => {
+  const d = document.createElement('div');
+  d.className = 'page';
+  if (idx === 0 || idx === TOTAL - 1) d.dataset.density = 'hard';
+  const img = document.createElement('img');
+  img.dataset.src = 'pages/p' + String(n).padStart(2, '0') + '.jpg';
+  img.alt = n === 1 ? 'Front cover' : n === 84 ? 'Back cover' : 'Page ' + (n - 2);
+  img.draggable = false;
+  d.appendChild(img); book.appendChild(d);
+  return img;
+});
+const load = i => { const im = imgs[i]; if (im && !im.src) im.src = im.dataset.src; };
+const loadAround = p => { for (let k = -4; k <= 8; k++) load(p + k); };
+
+// Page is 866×1224 → half-spread ratio 0.7075
+const flip = new St.PageFlip(book, {
+  width: 433, height: 612, size: 'stretch',
+  minWidth: 260, maxWidth: 1000, minHeight: 368, maxHeight: 1414,
+  showCover: true, usePortrait: true, drawShadow: true, maxShadowOpacity: 0.55,
+  flippingTime: 850, startPage: 0, mobileScrollSupport: false, swipeDistance: 25,
+  autoSize: true
+});
+flip.loadFromHTML(document.querySelectorAll('.page'));
+
+const stage = document.getElementById('stage');
+const count = document.getElementById('count');
+const prev = document.getElementById('prev'), next = document.getElementById('next');
+function update() {
+  const p = flip.getCurrentPageIndex();            // 0-based left page of current view
+  const portrait = flip.getOrientation() === 'portrait';
+  const folio = k => FILES[k] - 2;   // printed page number
+  let label;
+  if (p === 0) label = 'Cover';
+  else if (p >= TOTAL - 1) label = 'Back cover';
+  else if (portrait || p + 1 >= TOTAL - 1) label = folio(p) + ' / ' + LAST_FOLIO;
+  else label = folio(p) + '–' + folio(p + 1) + ' / ' + LAST_FOLIO;
+  count.textContent = label;
+  prev.disabled = p === 0; next.disabled = p >= TOTAL - 1;
+  // A lone cover sits on one half of the book; slide the stage so it is centred.
+  const w = flip.getRender().getRect().pageWidth;
+  stage.style.transform = portrait || (p > 0 && p < TOTAL - 1) ? '' : 'translateX(' + (p === 0 ? -w / 2 : w / 2) + 'px)';
+  loadAround(p);
+}
+flip.on('flip', () => { update(); hint.classList.add('gone'); });
+flip.on('changeOrientation', update);
+prev.onclick = () => flip.flipPrev();
+next.onclick = () => flip.flipNext();
+addEventListener('resize', () => setTimeout(update, 200));
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') flip.flipNext();
+  if (e.key === 'ArrowLeft') flip.flipPrev();
+});
+const hint = document.getElementById('hint');
+setTimeout(() => hint.classList.add('gone'), 7000);
+
+// Show once the cover is in; then quietly fetch the rest.
+loadAround(0);
+imgs[0].addEventListener('load', () => {
+  book.style.visibility = 'visible';
+  document.getElementById('loading').classList.add('gone');
+  update();
+  let n = 0; const rest = () => { if (n < TOTAL) { load(n++); setTimeout(rest, 120); } }; rest();
+});
+</script>
+</body>
+</html>
